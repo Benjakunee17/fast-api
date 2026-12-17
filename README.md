@@ -272,6 +272,7 @@ FastAPI ตอบ `422` พร้อมบอกว่าฟิลด์ไห�
 | `SECRET_KEY` | ค่าไม่ปลอดภัยสำหรับ dev | กุญแจเซ็น JWT **ต้องเปลี่ยนเป็นค่าสุ่มเสมอ** |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | อายุ access token |
 | `REFRESH_TOKEN_EXPIRE_DAYS` | `7` | อายุ refresh token |
+| `LOGIN_RATE_LIMIT` | `5/minute` | จำนวนครั้งที่เรียก `/auth/token` ได้ต่อ IP |
 
 สร้าง `SECRET_KEY` ที่ปลอดภัย: `openssl rand -hex 32`
 
@@ -369,6 +370,7 @@ test อยู่ใน `tests/test_items.py` ครอบคลุม CRUD, val
 | `connection refused` | server ไม่ได้รันอยู่ | รัน `uvicorn app.main:app --reload` แล้วอย่าปิด terminal |
 | `no such table: items` | ยังไม่รัน migration | `alembic upgrade head` |
 | `401 Not authenticated` | ไม่ได้แนบ token หรือ `$TOKEN` ว่าง | login ใหม่แล้ว `echo $TOKEN` ต้องขึ้นสตริงยาวๆ |
+| `429 Rate limit exceeded` | เรียก `/auth/token` เกินลิมิต (ค่าเริ่มต้น 5 ครั้ง/นาที/IP) | รอ 1 นาที หรือปรับ `LOGIN_RATE_LIMIT` ใน `.env` |
 | `401 Invalid or expired token` | access token หมดอายุ (30 นาที) | ขอใหม่ด้วย `/auth/refresh` หรือ login ใหม่ |
 | `403 Not your item` | login แล้วแต่ item เป็นของคนอื่น | ใช้บัญชีเจ้าของ |
 | `422` | ข้อมูลที่ส่งไม่ผ่านกฎ | ดู `detail` ใน response ว่าฟิลด์ไหนผิด |
@@ -382,12 +384,12 @@ test อยู่ใน `tests/test_items.py` ครอบคลุม CRUD, val
 **ข้อจำกัดปัจจุบัน**
 - Access token ที่ออกแล้วยกเลิกกลางคันไม่ได้ ใช้ได้จนหมดอายุ
 - ยังไม่มีงานลบ refresh token ที่หมดอายุออกจากตาราง (ตารางจะโตขึ้นเรื่อยๆ)
-- ยังไม่มี rate limit จึงลองเดารหัสผ่านรัวๆ ได้
+- Rate limit มีเฉพาะ `/auth/token` (5 ครั้ง/นาที/IP, ปรับด้วย `LOGIN_RATE_LIMIT`) ตัวนับเก็บใน memory จึงไม่ใช้ร่วมกันข้ามหลาย worker/server (ต้องใช้ Redis) และหลัง reverse proxy ต้องตั้งให้อ่าน IP จริง ส่วน `/auth/register` กับ `/auth/refresh` ยังไม่จำกัด
 - ค่า `SECRET_KEY` และรหัสผ่าน DB ใน compose เป็นค่า dev ต้องเปลี่ยนก่อนขึ้น production
 - Item เก่าที่สร้างก่อนมีระบบเจ้าของจะมี `owner_id` เป็นค่าว่าง และไม่มีใครแก้/ลบได้
 
 **ไอเดียต่อยอด**
-- Rate limiting ที่ `/auth/token`
+- Rate limit เพิ่มที่ `/auth/register`, จำกัดต่อ username และย้ายตัวนับไป Redis
 - Role (admin / user) ให้ admin จัดการ item ของทุกคนได้
 - ค้นหา / เรียงลำดับ / กรองใน `GET /items`
 - งานล้าง token หมดอายุ (scheduled job)

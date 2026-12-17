@@ -5,6 +5,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.database import Base, get_session
 from app.main import app
+from app.ratelimit import limiter
 
 
 @pytest.fixture
@@ -23,6 +24,7 @@ async def client():
             yield session
 
     app.dependency_overrides[get_session] = override
+    limiter.reset()  # fresh rate-limit counters for every test
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()
@@ -136,3 +138,14 @@ async def test_refresh_invalid_and_logout(client, auth):
     assert out.status_code == 204
     r = await client.post("/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
     assert r.status_code == 401
+
+
+async def test_login_rate_limit(client, auth):
+    creds = {"username": "alice", "password": "wrong-password"}
+    codes = [(await client.post("/auth/token", data=creds)).status_code for _ in range(7)]
+    # `auth` already used 1 attempt; limit is 5/minute -> the rest are blocked
+    assert codes[:4] == [401] * 4
+    assert 429 in codes
+    assert codes[-1] == 429
+    # other endpoints are not affected
+    assert (await client.get("/health")).status_code == 200

@@ -1,12 +1,14 @@
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from .config import get_settings
 from .database import get_session
 from .models import RefreshTokenModel, UserModel
+from .ratelimit import limiter
 from .schemas import RefreshRequest, Token, UserCreate, UserRead
 from .security import (
     authenticate,
@@ -32,7 +34,9 @@ async def register(data: UserCreate, session: AsyncSession = Depends(get_session
 
 
 @router.post("/token", response_model=Token)
+@limiter.limit(lambda: get_settings().login_rate_limit)
 async def login(
+    request: Request,  # required by slowapi to identify the client
     form: OAuth2PasswordRequestForm = Depends(),
     session: AsyncSession = Depends(get_session),
 ):
